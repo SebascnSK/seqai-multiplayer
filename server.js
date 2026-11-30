@@ -6,63 +6,10 @@ const fs = require('fs');
 const path = require('path');
 
 // Konfigurácia WebSocket a HTTP Servera
-const port = process.env.PORT || 8080;
+const port = process.env.PORT || 3000;
 
 const server = http.createServer((req, res) => {
-    if (req.url.startsWith('/login_save.php')) {
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        req.on('end', () => {
-            let user = 'user';
-            try {
-                const parsed = JSON.parse(body);
-                if (parsed.username) user = parsed.username;
-            } catch(e) {}
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ success: true, message: "Prihlásenie úspešné.", avatar: "av1.png" }));
-        });
-        return;
-    }
-
-    if (req.url.startsWith('/register_save.php')) {
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        req.on('end', () => {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ success: true, message: "Váš účet bol úspešne vytvorený." }));
-        });
-        return;
-    }
-
-    if (req.url.startsWith('/get_user_data.php')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, data: { stats: { elo: 1000, wins: 0, losses: 0, total_games: 0 }, created_at: "2026-01-01", email: "", badges: [] } }));
-        return;
-    }
-
     if (req.url.startsWith('/anticheat_warn.php')) {
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        req.on('end', () => {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ success: true, warnings: 1 }));
-        });
-        return;
-    }
-
-    if (req.url.startsWith('/get_leaderboard.php')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, leaderboard: [] }));
-        return;
-    }
-
-    if (req.url.startsWith('/get_league_legends.php')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, legends: [] }));
-        return;
-    }
-
-    if (req.url.includes('.php')) {
         let body = '';
         req.on('data', chunk => { body += chunk; });
         req.on('end', () => {
@@ -72,8 +19,72 @@ const server = http.createServer((req, res) => {
         return;
     }
 
+    if (req.url.startsWith('/get_leaderboard.php')) {
+        const topPlayers = [
+            { username: "Sebascn", score: 186, avatar: "icons/user_dm.png" },
+            { username: "Alex", score: 172, avatar: "icons/user_dm.png" },
+            { username: "Peter", score: 155, avatar: "icons/user_dm.png" },
+            { username: "Zuzana", score: 140, avatar: "icons/user_dm.png" },
+            { username: "Michal", score: 130, avatar: "icons/user_dm.png" },
+            { username: "Lucia", score: 120, avatar: "icons/user_dm.png" },
+            { username: "Tomas", score: 110, avatar: "icons/user_dm.png" },
+            { username: "Martin", score: 95, avatar: "icons/user_dm.png" },
+            { username: "Katarina", score: 85, avatar: "icons/user_dm.png" },
+            { username: "Patrik", score: 70, avatar: "icons/user_dm.png" }
+        ];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+            topPlayers: topPlayers,
+            currentUserData: { rank: 1, username: "Sebascn", score: 186, avatar: "icons/user_dm.png" }
+        }));
+        return;
+    }
+
+    if (req.url.startsWith('/get_league_legends.php')) {
+        const legends = [
+            { username: "Sebascn", trophies: 110, avatar: "icons/user_dm.png" },
+            { username: "Alex", trophies: 95, avatar: "icons/user_dm.png" },
+            { username: "Peter", trophies: 80, avatar: "icons/user_dm.png" }
+        ];
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ legends: legends }));
+        return;
+    }
+
+    if (req.url.startsWith('/send_contact.php')) {
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        req.on('end', () => {
+            let data = {};
+            try { data = JSON.parse(body || '{}'); } catch (e) {}
+            const type = String(data.subject ?? data.type ?? '').trim();
+            const name = String(data.name ?? '').trim();
+            const email = String(data.email ?? '').trim();
+            const message = String(data.message ?? '').trim();
+            const rawConsent = data.consent;
+            const consent = rawConsent === true || rawConsent === 1 || rawConsent === '1' || rawConsent === 'true' || rawConsent === 'on' || rawConsent === 'yes';
+
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (!type || !name || !email || !message) {
+                res.end(JSON.stringify({ success: false, message: "Nie sú vyplnené všetky polia." }));
+                return;
+            }
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                res.end(JSON.stringify({ success: false, message: "Zadajte platnú e-mailovú adresu." }));
+                return;
+            }
+            if (!consent) {
+                res.end(JSON.stringify({ success: false, message: "Pre odoslanie správy musíte súhlasiť so spracovaním osobných údajov." }));
+                return;
+            }
+            res.end(JSON.stringify({ success: true, message: "Vaše údaje boli úspešne odoslané." }));
+        });
+        return;
+    }
+
     // Basic static file server
-    let filePath = '.' + req.url;
+    const reqUrl = req.url.split('?')[0];
+    let filePath = '.' + reqUrl;
     if (filePath === './') {
         filePath = './home.html';
     }
@@ -88,9 +99,46 @@ const server = http.createServer((req, res) => {
         '.jpg': 'image/jpg',
         '.gif': 'image/gif',
         '.svg': 'image/svg+xml',
+        '.mp3': 'audio/mpeg',
+        '.wav': 'audio/wav',
+        '.ogg': 'audio/ogg',
     };
 
     const contentType = mimeTypes[extname] || 'application/octet-stream';
+
+    // Handle range requests for audio files if requested
+    if (extname === '.mp3' || extname === '.wav') {
+        fs.stat(filePath, (err, stats) => {
+            if (err) {
+                res.writeHead(404, { 'Content-Type': 'text/html' });
+                res.end('404 Not Found', 'utf-8');
+                return;
+            }
+            const range = req.headers.range;
+            if (range) {
+                const parts = range.replace(/bytes=/, "").split("-");
+                const start = parseInt(parts[0], 10);
+                const end = parts[1] ? parseInt(parts[1], 10) : stats.size - 1;
+                const chunksize = (end - start) + 1;
+                const file = fs.createReadStream(filePath, { start, end });
+                res.writeHead(206, {
+                    'Content-Range': `bytes ${start}-${end}/${stats.size}`,
+                    'Accept-Ranges': 'bytes',
+                    'Content-Length': chunksize,
+                    'Content-Type': contentType
+                });
+                file.pipe(res);
+            } else {
+                res.writeHead(200, {
+                    'Content-Length': stats.size,
+                    'Accept-Ranges': 'bytes',
+                    'Content-Type': contentType
+                });
+                fs.createReadStream(filePath).pipe(res);
+            }
+        });
+        return;
+    }
 
     fs.readFile(filePath, (error, content) => {
         if (error) {
@@ -110,8 +158,8 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocket.Server({ server });
 
-server.listen(port, () => {
-    console.log(`Server (HTTP + WS) beží na porte ${port}`);
+server.listen(port, '0.0.0.0', () => {
+    console.log(`Server (HTTP + WS) listening on http://0.0.0.0:${port}`);
 });
 
 // =======================================================
