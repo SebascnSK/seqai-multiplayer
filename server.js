@@ -150,7 +150,11 @@ const server = http.createServer((req, res) => {
                 res.end('Sorry, check with the site admin for error: '+error.code+' ..\n');
             }
         } else {
-            res.writeHead(200, { 'Content-Type': contentType });
+            const headers = { 'Content-Type': contentType };
+            if (extname === '.html' || extname === '.css' || extname === '.js') {
+                headers['Cache-Control'] = 'no-store, no-cache, must-revalidate';
+            }
+            res.writeHead(200, headers);
             res.end(content, 'utf-8');
         }
     });
@@ -204,6 +208,35 @@ const QUESTIONS_DB = [
     { q: "Kde sa konali prvé moderné olympijské hry?", a: ["Atény", "Paríž", "Londýn", "Rím"], correct: "Atény", category: "sport", type: "text" },
     { q: "Ktorý z týchto štátov nehraničí so Slovenskom?", a: ["Nemecko", "Poľsko", "Rakúsko", "Maďarsko"], correct: "Nemecko", category: "geography", type: "text" },
     { q: "Ako sa volá najvyšší vrch sveta?", a: ["Mount Everest", "K2", "Kangčendžonga", "Lhoce"], correct: "Mount Everest", category: "geography", type: "text" },
+    { q: "Ktorá planéta je najbližšie k Slnku?", a: ["Merkúr", "Venuša", "Mars", "Zem"], correct: "Merkúr", category: "science", type: "text" },
+    { q: "Akú chemickú značku má zlato?", a: ["Au", "Ag", "Fe", "Cu"], correct: "Au", category: "science", type: "text" },
+    { q: "Ktorý plyn tvorí najväčšiu časť zemskej atmosféry?", a: ["Dusík", "Kyslík", "Argón", "Oxid uhličitý"], correct: "Dusík", category: "science", type: "text" },
+    { q: "Koľko kostí má dospelý človek približne?", a: ["206", "180", "256", "312"], correct: "206", category: "science", type: "text" },
+    { q: "Ktoré mesto je hlavným mestom Austrálie?", a: ["Canberra", "Sydney", "Melbourne", "Perth"], correct: "Canberra", category: "geography", type: "text" },
+    { q: "Na ktorom kontinente sa nachádza púšť Atacama?", a: ["Južná Amerika", "Afrika", "Ázia", "Austrália"], correct: "Južná Amerika", category: "geography", type: "text" },
+    { q: "Ktorý oceán je najväčší na Zemi?", a: ["Tichý oceán", "Atlantický oceán", "Indický oceán", "Severný ľadový oceán"], correct: "Tichý oceán", category: "geography", type: "text" },
+    { q: "Ktorá krajina má tvar čižmy?", a: ["Taliansko", "Španielsko", "Grécko", "Portugalsko"], correct: "Taliansko", category: "geography", type: "text" },
+    { q: "V ktorom roku padol Berlínsky múr?", a: ["1989", "1991", "1985", "1979"], correct: "1989", category: "history", type: "text" },
+    { q: "Kto bol prvým prezidentom Československa?", a: ["Tomáš Garrigue Masaryk", "Edvard Beneš", "Milan Rastislav Štefánik", "Gustáv Husák"], correct: "Tomáš Garrigue Masaryk", category: "history", type: "text" },
+    { q: "Ktorá staroveká civilizácia postavila Machu Picchu?", a: ["Inkovia", "Mayovia", "Aztékovia", "Egypťania"], correct: "Inkovia", category: "history", type: "text" },
+    { q: "V ktorom roku sa začala prvá svetová vojna?", a: ["1914", "1918", "1939", "1912"], correct: "1914", category: "history", type: "text" },
+    { q: "Ktorý maliar vytvoril slávnu Monu Lízu?", a: ["Leonardo da Vinci", "Michelangelo", "Pablo Picasso", "Vincent van Gogh"], correct: "Leonardo da Vinci", category: "history", type: "text" },
+    { q: "Kto vynašiel kníhtlač v Európe?", a: ["Johannes Gutenberg", "Galileo Galilei", "Isaac Newton", "Thomas Edison"], correct: "Johannes Gutenberg", category: "history", type: "text" },
+    { q: "Ktorá staroveká krajina je rodiskom demokracie?", a: ["Grécko", "Rím", "Egypt", "Perzia"], correct: "Grécko", category: "history", type: "text" },
+    { q: "Ktorý historický štát viedol Július Cézar?", a: ["Rímska republika", "Byzantská ríša", "Babylon", "Kartágo"], correct: "Rímska republika", category: "history", type: "text" },
+    { q: "Koľko minút trvá bežný futbalový zápas?", a: ["90", "80", "100", "60"], correct: "90", category: "sport", type: "text" },
+    { q: "Ktorý slovenský hokejista má prezývku 'Big Z'?", a: ["Zdeno Chára", "Marián Hossa", "Peter Bondra", "Miroslav Šatan"], correct: "Zdeno Chára", category: "sport", type: "text" },
+    { q: "Koľko kruhov má olympijská vlajka?", a: ["5", "4", "6", "7"], correct: "5", category: "sport", type: "text" },
+    { q: "V ktorom športe sa hrá o Wimbledon?", a: ["Tenis", "Golf", "Bedminton", "Kriket"], correct: "Tenis", category: "sport", type: "text" },
+    { q: "Koľko hráčov za jeden tím je na ihrisku v basketbale?", a: ["5", "6", "7", "4"], correct: "5", category: "sport", type: "text" },
+    { q: "Akú vzdialenosť má klasický maratón (približne)?", a: ["42 km", "21 km", "50 km", "35 km"], correct: "42 km", category: "sport", type: "text" },
+    { q: "Ktorá krajina vyhrala majstrovstvá sveta vo futbale najviac krát?", a: ["Brazília", "Nemecko", "Taliansko", "Argentína"], correct: "Brazília", category: "sport", type: "text" },
+    { q: "Ktorá slovenská lyžiarka získala veľký krištáľový glóbus?", a: ["Petra Vlhová", "Veronika Velez-Zuzulová", "Henrieta Farkašová", "Anastasia Kuzminová"], correct: "Petra Vlhová", category: "sport", type: "text" },
+    { q: "Koľko strún má štandardná gitara?", a: ["6", "4", "8", "12"], correct: "6", category: "mix", type: "text" },
+    { q: "Ktorá mena sa používa vo Švajčiarsku?", a: ["Švajčiarsky frank", "Euro", "Švajčiarska koruna", "Libra"], correct: "Švajčiarsky frank", category: "mix", type: "text" },
+    { q: "Koľko farieb má štandardná Rubikova kocka?", a: ["6", "4", "8", "9"], correct: "6", category: "mix", type: "text" },
+    { q: "Ako sa volá hlavný hrdina filmu Piráti z Karibiku?", a: ["Jack Sparrow", "Will Turner", "Hector Barbossa", "Davy Jones"], correct: "Jack Sparrow", category: "mix", type: "text" },
+    { q: "Koľko dní má prestupný rok?", a: ["366", "365", "364", "360"], correct: "366", category: "mix", type: "text" },
     
     // Obrazkove otazky
     { q: "Aké mesto je na obrázku?", img: "https://images.unsplash.com/photo-1499856871958-5b9627545d1a?auto=format&fit=crop&w=400&q=80", a: ["Paríž", "Rím", "Londýn", "New York"], correct: "Paríž", category: "geography", type: "image" },
@@ -471,13 +504,313 @@ function tryMatchmaking(player) {
 }
 
 
+const DEFAULT_PARTY_SETTINGS = {
+    category: 'mix',
+    timePerQuestion: 10,
+    targetScore: 100,
+    speedBonus: true
+};
+
+const VALID_PARTY_CATEGORIES = ['mix', 'science', 'geography', 'history', 'sport'];
+
+function sanitizePartySettings(raw = {}, prev = DEFAULT_PARTY_SETTINGS) {
+    const category = VALID_PARTY_CATEGORIES.includes(raw.category) ? raw.category : prev.category;
+    let timeSec = Number(raw.timePerQuestion);
+    if (!Number.isFinite(timeSec)) timeSec = prev.timePerQuestion;
+    timeSec = Math.round(timeSec / 5) * 5;
+    timeSec = Math.max(5, Math.min(30, timeSec));
+
+    let targetScore = Number(raw.targetScore);
+    if (!Number.isFinite(targetScore)) targetScore = prev.targetScore;
+    targetScore = Math.round(targetScore / 10) * 10;
+    targetScore = Math.max(50, Math.min(200, targetScore));
+
+    const speedBonus = typeof raw.speedBonus === 'boolean' ? raw.speedBonus : prev.speedBonus;
+    return { category, timePerQuestion: timeSec, targetScore, speedBonus };
+}
+
+class PartyGame {
+    constructor(party) {
+        this.party = party;
+        this.settings = { ...party.settings };
+        this.durationMs = this.settings.timePerQuestion * 1000;
+        this.questionPool = [];
+        this.questionIndex = 0;
+        this.questionTimer = null;
+        this.nextTimer = null;
+        this.currentQuestion = null;
+        this.currentQuestionStartTime = 0;
+        this.roundLocked = false;
+        this.ended = false;
+        this.playerStates = new Map();
+
+        party.players.forEach(p => {
+            this.playerStates.set(p.username, {
+                username: p.username,
+                avatar: p.avatar,
+                isHost: p.username === party.host,
+                score: 0,
+                totalCorrectTimeMs: 0,
+                answered: false,
+                answer: null,
+                answerElapsedMs: Infinity,
+                status: '?',
+                delta: 0
+            });
+        });
+
+        this.refillQuestions();
+    }
+
+    refillQuestions() {
+        let filtered = QUESTIONS_DB.filter(q => q.type === 'text');
+        if (this.settings.category && this.settings.category !== 'mix') {
+            const byCat = filtered.filter(q => q.category === this.settings.category);
+            if (byCat.length > 0) filtered = byCat;
+        }
+        const batch = shuffleArray(filtered).map(q => ({
+            q: q.q,
+            a: shuffleArray([...q.a]),
+            correct: q.correct
+        }));
+        this.questionPool.push(...batch);
+    }
+
+    broadcast(message) {
+        const json = JSON.stringify(message);
+        this.party.players.forEach(p => {
+            if (p.ws.readyState === WebSocket.OPEN) {
+                p.ws.send(json);
+            }
+        });
+    }
+
+    getOrderedPlayers() {
+        return Array.from(this.playerStates.values())
+            .filter(st => this.party.players.some(p => p.username === st.username))
+            .map(st => ({
+                username: st.username,
+                avatar: st.avatar,
+                isHost: st.username === this.party.host,
+                score: st.score,
+                status: st.status,
+                delta: st.delta,
+                totalCorrectTimeMs: st.totalCorrectTimeMs
+            }))
+            .sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                return a.totalCorrectTimeMs - b.totalCorrectTimeMs;
+            });
+    }
+
+    start() {
+        this.broadcast({
+            type: 'party.game_start',
+            payload: {
+                roomName: this.party.name,
+                settings: this.settings,
+                players: this.getOrderedPlayers()
+            }
+        });
+
+        this.nextTimer = setTimeout(() => {
+            this.sendNextQuestion();
+        }, 3200);
+    }
+
+    sendNextQuestion() {
+        if (this.ended || !activeParties.has(this.party.code)) return;
+
+        if (this.questionIndex >= this.questionPool.length) {
+            this.refillQuestions();
+        }
+
+        this.currentQuestion = this.questionPool[this.questionIndex];
+        this.questionIndex += 1;
+        this.roundLocked = false;
+        this.currentQuestionStartTime = Date.now();
+
+        this.playerStates.forEach(st => {
+            st.answered = false;
+            st.answer = null;
+            st.answerElapsedMs = Infinity;
+            st.status = '?';
+            st.delta = 0;
+        });
+
+        this.broadcast({
+            type: 'party.next_question',
+            payload: {
+                questionNumber: this.questionIndex,
+                durationMs: this.durationMs,
+                targetScore: this.settings.targetScore,
+                speedBonus: this.settings.speedBonus,
+                question: {
+                    q: this.currentQuestion.q,
+                    a: this.currentQuestion.a
+                },
+                players: this.getOrderedPlayers()
+            }
+        });
+
+        clearTimeout(this.questionTimer);
+        this.questionTimer = setTimeout(() => {
+            this.evaluateQuestion();
+        }, this.durationMs);
+    }
+
+    handleAnswer(username, answer) {
+        if (this.ended || this.roundLocked) return;
+        const st = this.playerStates.get(username);
+        if (!st || st.answered) return;
+
+        const elapsed = Math.max(0, Date.now() - this.currentQuestionStartTime);
+        if (elapsed > this.durationMs + 500) return;
+
+        st.answered = true;
+        st.answer = answer;
+        st.answerElapsedMs = Math.min(elapsed, this.durationMs);
+        st.status = 'Odpovedané';
+
+        this.broadcast({
+            type: 'party.player_status',
+            payload: {
+                username: st.username,
+                status: 'Odpovedané',
+                players: this.getOrderedPlayers()
+            }
+        });
+
+        const allActiveAnswered = this.party.players.every(p => {
+            const pState = this.playerStates.get(p.username);
+            return pState && pState.answered;
+        });
+
+        if (allActiveAnswered) {
+            clearTimeout(this.questionTimer);
+            this.evaluateQuestion();
+        }
+    }
+
+    evaluateQuestion() {
+        if (this.ended || this.roundLocked) return;
+        this.roundLocked = true;
+        clearTimeout(this.questionTimer);
+
+        const correctAnswer = this.currentQuestion ? this.currentQuestion.correct : null;
+
+        this.party.players.forEach(p => {
+            const st = this.playerStates.get(p.username);
+            if (!st) return;
+
+            if (!st.answered) {
+                st.status = 'Čas vypršal';
+                st.delta = 0;
+            } else if (st.answer === correctAnswer) {
+                st.status = 'Správne';
+                let pts = 10;
+                if (this.settings.speedBonus) {
+                    const remaining = Math.max(0, this.durationMs - st.answerElapsedMs);
+                    const speedExtra = Math.round((remaining / this.durationMs) * 10);
+                    pts = 10 + speedExtra;
+                }
+                st.delta = pts;
+                st.score += pts;
+                st.totalCorrectTimeMs += st.answerElapsedMs;
+            } else {
+                st.status = 'Nesprávne';
+                st.delta = 0;
+            }
+        });
+
+        const ordered = this.getOrderedPlayers();
+        const reachedTarget = ordered.filter(p => p.score >= this.settings.targetScore);
+        const hasWinner = reachedTarget.length > 0;
+
+        this.broadcast({
+            type: 'party.question_result',
+            payload: {
+                correctAnswer,
+                players: ordered,
+                hasWinner
+            }
+        });
+
+        if (hasWinner) {
+            this.nextTimer = setTimeout(() => {
+                this.end(ordered[0]);
+            }, 2200);
+        } else {
+            this.nextTimer = setTimeout(() => {
+                this.sendNextQuestion();
+            }, 2200);
+        }
+    }
+
+    handlePlayerDisconnect(username) {
+        this.playerStates.delete(username);
+        if (this.ended) return;
+
+        if (this.party.players.length < 2) {
+            this.cleanup();
+            this.party.state = 'lobby';
+            this.party.game = null;
+            this.broadcast({
+                type: 'party.returned_lobby',
+                message: 'Hra bola ukončená pre nedostatok hráčov.',
+                payload: {
+                    players: this.party.players.map(p => ({ username: p.username, avatar: p.avatar, isHost: p.username === this.party.host })),
+                    settings: this.party.settings
+                }
+            });
+            return;
+        }
+
+        const allRemainingAnswered = this.party.players.every(p => {
+            const st = this.playerStates.get(p.username);
+            return st && st.answered;
+        });
+        if (!this.roundLocked && allRemainingAnswered) {
+            clearTimeout(this.questionTimer);
+            this.evaluateQuestion();
+        }
+    }
+
+    end(winner) {
+        if (this.ended) return;
+        this.ended = true;
+        this.cleanup();
+        this.party.state = 'finished';
+
+        const rankings = this.getOrderedPlayers();
+        this.broadcast({
+            type: 'party.game_end',
+            payload: {
+                winner: winner || rankings[0] || null,
+                rankings,
+                settings: this.settings
+            }
+        });
+    }
+
+    cleanup() {
+        this.ended = true;
+        clearTimeout(this.questionTimer);
+        clearTimeout(this.nextTimer);
+    }
+}
+
 function leaveParty(ws, player) {
     if (player && player.partyCode) {
         const pCode = player.partyCode;
         const pty = activeParties.get(pCode);
         if (pty) {
             if (pty.host === player.username) {
-                // Host left, destroy the room
+                // Host left, destroy the room and clean up any running game
+                if (pty.game) {
+                    pty.game.cleanup();
+                    pty.game = null;
+                }
                 pty.players.forEach(p => {
                     if (p.ws !== ws && p.ws.readyState === 1 /* WebSocket.OPEN */) {
                         p.ws.send(JSON.stringify({ 
@@ -491,16 +824,23 @@ function leaveParty(ws, player) {
                 // Regular player left
                 pty.players = pty.players.filter(p => p.ws !== ws);
                 if (pty.players.length === 0) {
+                    if (pty.game) {
+                        pty.game.cleanup();
+                        pty.game = null;
+                    }
                     activeParties.delete(pCode);
                 } else {
                     pty.players.forEach(p => {
                         if (p.ws.readyState === 1 /* WebSocket.OPEN */) {
                             p.ws.send(JSON.stringify({ 
                                 type: 'party.update', 
-                                payload: { players: pty.players.map(p => ({username: p.username, avatar: p.avatar, isHost: p.username === pty.host})) } 
+                                payload: { players: pty.players.map(pl => ({ username: pl.username, avatar: pl.avatar, isHost: pl.username === pty.host })) } 
                             }));
                         }
                     });
+                    if (pty.game) {
+                        pty.game.handlePlayerDisconnect(player.username);
+                    }
                 }
             }
         }
@@ -520,7 +860,7 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
         const data = JSON.parse(message.toString());
 
         switch (data.type) {
-                        case 'party.create':
+            case 'party.create':
                 leaveParty(ws, player);
                 const roomCode = Math.random().toString(36).substring(2, 7).toUpperCase();
                 const roomName = data.roomName || 'Párty';
@@ -529,14 +869,26 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                     name: roomName,
                     host: data.username,
                     players: [{ ws, username: data.username, avatar: data.avatar }],
-                    state: 'lobby'
+                    settings: { ...DEFAULT_PARTY_SETTINGS },
+                    state: 'lobby',
+                    game: null
                 };
                 activeParties.set(roomCode, newParty);
                 if (!player) player = new Player(ws, data.username, data.avatar, {});
                 player.partyCode = roomCode;
-                ws.send(JSON.stringify({ type: 'party.joined', payload: { code: roomCode, name: roomName, isHost: true, players: newParty.players.map(p => ({username: p.username, avatar: p.avatar, isHost: p.username === newParty.host})) } }));
+                ws.send(JSON.stringify({
+                    type: 'party.joined',
+                    payload: {
+                        code: roomCode,
+                        name: roomName,
+                        isHost: true,
+                        settings: newParty.settings,
+                        players: newParty.players.map(p => ({ username: p.username, avatar: p.avatar, isHost: p.username === newParty.host }))
+                    }
+                }));
                 break;
-                        case 'party.join':
+
+            case 'party.join':
                 leaveParty(ws, player);
                 const codeToJoin = (data.code || '').toUpperCase();
                 const partyToJoin = activeParties.get(codeToJoin);
@@ -552,32 +904,104 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                     if (!player) player = new Player(ws, data.username, data.avatar, {});
                     player.partyCode = codeToJoin;
                     partyToJoin.players.push({ ws, username: data.username, avatar: data.avatar });
-                    ws.send(JSON.stringify({ type: 'party.joined', payload: { code: codeToJoin, name: partyToJoin.name, isHost: false, players: partyToJoin.players.map(p => ({username: p.username, avatar: p.avatar, isHost: p.username === partyToJoin.host})) } }));
+                    ws.send(JSON.stringify({
+                        type: 'party.joined',
+                        payload: {
+                            code: codeToJoin,
+                            name: partyToJoin.name,
+                            isHost: false,
+                            settings: partyToJoin.settings,
+                            players: partyToJoin.players.map(p => ({ username: p.username, avatar: p.avatar, isHost: p.username === partyToJoin.host }))
+                        }
+                    }));
                     
                     // Broadcast update
                     partyToJoin.players.forEach(p => {
                         if (p.ws.readyState === WebSocket.OPEN && p.ws !== ws) {
-                            p.ws.send(JSON.stringify({ type: 'party.update', payload: { players: partyToJoin.players.map(p => ({username: p.username, avatar: p.avatar, isHost: p.username === partyToJoin.host})) } }));
+                            p.ws.send(JSON.stringify({
+                                type: 'party.update',
+                                payload: { players: partyToJoin.players.map(pl => ({ username: pl.username, avatar: pl.avatar, isHost: pl.username === partyToJoin.host })) }
+                            }));
                         }
                     });
                 } else {
                     ws.send(JSON.stringify({ type: 'party.error', message: 'Miestnosť sa nenašla.' }));
                 }
                 break;
+
             case 'party.leave':
                 leaveParty(ws, player);
                 break;
 
-            
+            case 'party.update_settings':
+                if (player && player.partyCode) {
+                    const pty = activeParties.get(player.partyCode);
+                    if (pty && pty.host === player.username && pty.state === 'lobby') {
+                        pty.settings = sanitizePartySettings(data.settings || {}, pty.settings);
+                        pty.players.forEach(p => {
+                            if (p.ws.readyState === WebSocket.OPEN) {
+                                p.ws.send(JSON.stringify({
+                                    type: 'party.settings_updated',
+                                    payload: { settings: pty.settings }
+                                }));
+                            }
+                        });
+                    }
+                }
+                break;
+
             case 'party.start':
                 if (player && player.partyCode) {
                     const pCode = player.partyCode;
                     const pty = activeParties.get(pCode);
                     if (pty && pty.host === player.username) {
+                        if (pty.players.length < 3) {
+                            ws.send(JSON.stringify({
+                                type: 'party.error',
+                                message: 'Na spustenie párty musia byť minimálne 3 hráči.'
+                            }));
+                            return;
+                        }
+                        if (pty.game) {
+                            pty.game.cleanup();
+                        }
+                        if (data.settings) {
+                            pty.settings = sanitizePartySettings(data.settings, pty.settings);
+                        }
                         pty.state = 'playing';
+                        pty.game = new PartyGame(pty);
+                        pty.game.start();
+                    }
+                }
+                break;
+
+            case 'party.answer':
+                if (player && player.partyCode) {
+                    const pty = activeParties.get(player.partyCode);
+                    if (pty && pty.game && pty.state === 'playing') {
+                        pty.game.handleAnswer(player.username, data.answer);
+                    }
+                }
+                break;
+
+            case 'party.return_lobby':
+                if (player && player.partyCode) {
+                    const pty = activeParties.get(player.partyCode);
+                    if (pty && pty.host === player.username) {
+                        if (pty.game) {
+                            pty.game.cleanup();
+                            pty.game = null;
+                        }
+                        pty.state = 'lobby';
                         pty.players.forEach(p => {
-                            if (p.ws.readyState === 1 /* WebSocket.OPEN */) {
-                                p.ws.send(JSON.stringify({ type: 'party.started', message: 'Hra začína! (Pripravuje sa...)' }));
+                            if (p.ws.readyState === WebSocket.OPEN) {
+                                p.ws.send(JSON.stringify({
+                                    type: 'party.returned_lobby',
+                                    payload: {
+                                        settings: pty.settings,
+                                        players: pty.players.map(pl => ({ username: pl.username, avatar: pl.avatar, isHost: pl.username === pty.host }))
+                                    }
+                                }));
                             }
                         });
                     }
