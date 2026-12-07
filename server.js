@@ -524,7 +524,7 @@ function sanitizePartySettings(raw = {}, prev = DEFAULT_PARTY_SETTINGS) {
     let timeSec = Number(raw.timePerQuestion);
     if (!Number.isFinite(timeSec)) timeSec = prev.timePerQuestion;
     timeSec = Math.round(timeSec / 5) * 5;
-    timeSec = Math.max(5, Math.min(30, timeSec));
+    timeSec = Math.max(10, Math.min(30, timeSec));
 
     let targetScore = Number(raw.targetScore);
     if (!Number.isFinite(targetScore)) targetScore = prev.targetScore;
