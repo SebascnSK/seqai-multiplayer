@@ -711,8 +711,8 @@ class PartyGame {
                 let pts = 10;
                 if (this.settings.speedBonus) {
                     const remaining = Math.max(0, this.durationMs - st.answerElapsedMs);
-                    const speedExtra = Math.round((remaining / this.durationMs) * 10);
-                    pts = 10 + speedExtra;
+                    const ratio = remaining / this.durationMs;
+                    pts = Math.max(1, Math.min(10, Math.round(ratio * 10)));
                 }
                 st.delta = pts;
                 st.score += pts;
