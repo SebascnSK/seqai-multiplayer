@@ -9,6 +9,12 @@ const path = require('path');
 const port = process.env.PORT || 3000;
 
 const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/health')) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+    }
+
     if (req.url.startsWith('/anticheat_warn.php')) {
         let body = '';
         req.on('data', chunk => { body += chunk; });
@@ -508,7 +514,7 @@ const DEFAULT_PARTY_SETTINGS = {
     category: 'mix',
     timePerQuestion: 10,
     targetScore: 100,
-    speedBonus: true
+    speedBonus: false
 };
 
 const VALID_PARTY_CATEGORIES = ['mix', 'science', 'geography', 'history', 'sport'];
@@ -751,13 +757,13 @@ class PartyGame {
         this.playerStates.delete(username);
         if (this.ended) return;
 
-        if (this.party.players.length < 2) {
+        if (this.party.players.length < 3) {
             this.cleanup();
             this.party.state = 'lobby';
             this.party.game = null;
             this.broadcast({
                 type: 'party.returned_lobby',
-                message: 'Hra bola ukončená pre nedostatok hráčov.',
+                message: 'Hra bola ukončená, v miestnosti ostali menej ako 3 hráči.',
                 payload: {
                     players: this.party.players.map(p => ({ username: p.username, avatar: p.avatar, isHost: p.username === this.party.host })),
                     settings: this.party.settings
@@ -950,11 +956,30 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                 }
                 break;
 
+            case 'client.ping':
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.isAlive = true;
+                    ws.send(JSON.stringify({ type: 'server.pong' }));
+                }
+                break;
+
             case 'party.start':
                 if (player && player.partyCode) {
                     const pCode = player.partyCode;
                     const pty = activeParties.get(pCode);
                     if (pty && pty.host === player.username) {
+                        const prevLen = pty.players.length;
+                        pty.players = pty.players.filter(p => p.ws && p.ws.readyState === WebSocket.OPEN);
+                        if (pty.players.length !== prevLen) {
+                            pty.players.forEach(p => {
+                                if (p.ws.readyState === WebSocket.OPEN) {
+                                    p.ws.send(JSON.stringify({
+                                        type: 'party.update',
+                                        payload: { players: pty.players.map(pl => ({ username: pl.username, avatar: pl.avatar, isHost: pl.username === pty.host })) }
+                                    }));
+                                }
+                            });
+                        }
                         if (pty.players.length < 3) {
                             ws.send(JSON.stringify({
                                 type: 'party.error',
@@ -1113,7 +1138,7 @@ const interval = setInterval(() => {
         ws.isAlive = false;
         ws.ping();
     });
-}, 3000);
+}, 1500);
 
 wss.on('close', () => {
     clearInterval(interval);
