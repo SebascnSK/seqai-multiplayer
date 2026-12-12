@@ -261,6 +261,8 @@ const INTRO_ANIMATION_DELAY = 8500; // Čas na animáciu (musí sedieť s klient
 const matchmakingQueue = [];
 const activeMatches = new Map();
 const activeParties = new Map(); 
+const onlineUsers = new Map(); // lowerUsername -> { username, avatar, sockets: Set<WebSocket> }
+const pendingInvites = new Map(); // inviteId -> { id, mode, from, fromAvatar, to, toAvatar, timer, createdAt }
 
 function shuffleArray(array) {
     const shuffled = array.map(v => ({ v, sort: Math.random() }))
@@ -285,18 +287,31 @@ class Player {
 }
 
 class Match {
-    constructor(player1, player2) {
+    constructor(player1, player2, options = {}) {
         this.id = Math.random().toString(36).substring(2, 9);
         this.player1 = player1;
         this.player2 = player2;
         this.players = [player1, player2];
-        this.questions = this.selectQuestions(QUESTIONS_DB, BATTLE_QUESTION_COUNT, "mix", "text");
-        this.currentQuestionIndex = 0;
+        this.mode = options.mode === 'quiz' ? 'quiz' : 'duel';
+        this.friendly = Boolean(options.friendly);
+        this.ended = false;
+        this.introTimer = null;
         this.questionTimer = null;
+        this.nextTimer = null;
         this.currentQuestionStartTime = 0;
+        this.currentQuestionIndex = 0;
 
-        player1.matchId = this.id;
-        player2.matchId = this.id;
+        const initialCount = this.mode === 'quiz' ? QUESTIONS_DB.length : BATTLE_QUESTION_COUNT;
+        this.questions = this.selectQuestions(QUESTIONS_DB, initialCount, "mix", "text");
+
+        this.players.forEach(p => {
+            p.score = 0;
+            p.answered = false;
+            p.time = Infinity;
+            p.lastAnswer = null;
+            p.status = '?';
+            p.matchId = this.id;
+        });
     }
 
     selectQuestions(source, count, category = 'mix', type = 'text') {
@@ -304,11 +319,11 @@ class Match {
         if (category && category !== 'mix') {
             filtered = filtered.filter(q => q.category === category);
         }
-        if (type === 'classic') type = 'text'; if (type) {
+        if (type === 'classic') type = 'text';
+        if (type) {
             filtered = filtered.filter(q => q.type === type);
         }
         
-        // Ak nemame dost otazok daneho typu/kategorie, doplnime mixom
         if (filtered.length === 0) {
             filtered = source.filter(q => q.type === type);
             if (filtered.length === 0) {
@@ -336,13 +351,16 @@ class Match {
             payload: this.getMatchData()
         });
 
-        setTimeout(() => {
-            this.sendNextQuestion();
+        this.introTimer = setTimeout(() => {
+            if (!this.ended) {
+                this.sendNextQuestion();
+            }
         }, INTRO_ANIMATION_DELAY);
     }
 
     getMatchData() {
-        const currentQ = this.questions[this.currentQuestionIndex];
+        const safeIdx = Math.min(this.currentQuestionIndex, Math.max(0, this.questions.length - 1));
+        const currentQ = this.questions[safeIdx] || { q: '', a: [] };
         const questionData = {
             q: currentQ.q,
             a: currentQ.a, 
@@ -351,11 +369,13 @@ class Match {
 
         return {
             matchId: this.id,
+            mode: this.mode,
+            friendly: this.friendly,
             player1: { username: this.player1.username, avatar: this.player1.avatar },
             player2: { username: this.player2.username, avatar: this.player2.avatar },
             player1Score: this.player1.score,
             player2Score: this.player2.score,
-            questionsCount: this.questions.length,
+            questionsCount: this.mode === 'quiz' ? null : this.questions.length,
             currentQuestionIndex: this.currentQuestionIndex + 1,
             currentQuestion: questionData,
             player1Status: this.player1.status, 
@@ -366,16 +386,22 @@ class Match {
     sendToAll(message) {
         const json = JSON.stringify(message);
         this.players.forEach(p => {
-            if (p.ws.readyState === WebSocket.OPEN) {
+            if (p.ws && p.ws.readyState === WebSocket.OPEN) {
                 p.ws.send(json);
             }
         });
     }
 
     sendNextQuestion() {
+        if (this.ended) return;
+
         if (this.currentQuestionIndex >= this.questions.length) {
-            this.end();
-            return;
+            if (this.mode === 'quiz') {
+                this.questions.push(...this.selectQuestions(QUESTIONS_DB, QUESTIONS_DB.length, "mix", "text"));
+            } else {
+                this.end();
+                return;
+            }
         }
         
         this.currentQuestionStartTime = Date.now(); 
@@ -392,13 +418,14 @@ class Match {
             payload: this.getMatchData()
         });
 
+        clearTimeout(this.questionTimer);
         this.questionTimer = setTimeout(() => {
             this.evaluateQuestion();
         }, QUESTION_DURATION_MS);
     }
 
     handleAnswer(player, answer, time) {
-        if (player.answered) return;
+        if (this.ended || player.answered) return;
 
         player.answered = true;
         player.time = time;
@@ -419,6 +446,8 @@ class Match {
             type: 'match.status_update',
             payload: {
                 matchId: this.id,
+                mode: this.mode,
+                friendly: this.friendly,
                 player1Status: this.player1.status, 
                 player2Status: this.player2.status  
             }
@@ -426,6 +455,9 @@ class Match {
     }
 
     evaluateQuestion() {
+        if (this.ended) return;
+        clearTimeout(this.questionTimer);
+
         const currentQ = this.questions[this.currentQuestionIndex];
         let correctP1 = false;
         let correctP2 = false;
@@ -458,17 +490,31 @@ class Match {
         });
         
         this.currentQuestionIndex++;
+
+        const shouldEndQuizSurvival = this.mode === 'quiz' && (!correctP1 || !correctP2);
         
-        setTimeout(() => {
-             this.sendNextQuestion();
+        clearTimeout(this.nextTimer);
+        this.nextTimer = setTimeout(() => {
+            if (this.ended) return;
+            if (shouldEndQuizSurvival) {
+                this.end();
+            } else {
+                this.sendNextQuestion();
+            }
         }, 1500); 
     }
 
     end() {
+        if (this.ended) return;
+        this.ended = true;
+        clearTimeout(this.introTimer);
         clearTimeout(this.questionTimer);
+        clearTimeout(this.nextTimer);
         this.sendToAll({
             type: 'match.end',
             payload: {
+                mode: this.mode,
+                friendly: this.friendly,
                 player1: { username: this.player1.username },
                 player2: { username: this.player2.username },
                 finalScores: {
@@ -481,23 +527,32 @@ class Match {
     }
 
     cleanup() {
+        this.ended = true;
+        clearTimeout(this.introTimer);
+        clearTimeout(this.questionTimer);
+        clearTimeout(this.nextTimer);
         activeMatches.delete(this.id);
-        this.players.forEach(p => p.matchId = null);
+        this.players.forEach(p => {
+            if (p.matchId === this.id) {
+                p.matchId = null;
+            }
+        });
     }
 }
 
 // =======================================================
 
 function tryMatchmaking(player) {
+    if (matchmakingQueue.includes(player)) return;
     if (matchmakingQueue.length > 0) {
         const opponent = matchmakingQueue.shift(); 
         
-        if (opponent.ws.readyState !== WebSocket.OPEN) {
+        if (!opponent || !opponent.ws || opponent.ws.readyState !== WebSocket.OPEN || opponent.username === player.username) {
             tryMatchmaking(player);
             return;
         }
 
-        const match = new Match(player, opponent);
+        const match = new Match(player, opponent, { mode: 'duel', friendly: false });
         match.start();
 
     } else {
@@ -854,7 +909,137 @@ function leaveParty(ws, player) {
     }
 }
 
-wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
+function getOnlineList() {
+    return Array.from(onlineUsers.values()).map(u => ({
+        username: u.username,
+        avatar: u.avatar
+    }));
+}
+
+function broadcastPresence() {
+    const payload = JSON.stringify({
+        type: 'presence.list',
+        payload: { online: getOnlineList() }
+    });
+    wss.clients.forEach(client => {
+        if (client.readyState === WebSocket.OPEN) {
+            client.send(payload);
+        }
+    });
+}
+
+function sendToUser(username, messageObj) {
+    const key = String(username || '').trim().toLowerCase();
+    const entry = onlineUsers.get(key);
+    if (!entry) return false;
+    const json = JSON.stringify(messageObj);
+    let sent = false;
+    entry.sockets.forEach(sock => {
+        if (sock.readyState === WebSocket.OPEN) {
+            sock.send(json);
+            sent = true;
+        }
+    });
+    return sent;
+}
+
+function isUserBusy(username) {
+    const lower = String(username || '').trim().toLowerCase();
+    if (!lower) return false;
+    for (const match of activeMatches.values()) {
+        if (match.player1.username.toLowerCase() === lower || match.player2.username.toLowerCase() === lower) {
+            return true;
+        }
+    }
+    if (matchmakingQueue.some(p => p.username && p.username.toLowerCase() === lower)) {
+        return true;
+    }
+    for (const pty of activeParties.values()) {
+        if (pty.players.some(p => p.username && p.username.toLowerCase() === lower)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function clearInvitesInvolving(username, reasonForTarget = 'invite.declined') {
+    const lower = String(username || '').trim().toLowerCase();
+    if (!lower) return;
+    for (const [inviteId, inv] of pendingInvites.entries()) {
+        if (inv.from.toLowerCase() === lower) {
+            clearTimeout(inv.timer);
+            pendingInvites.delete(inviteId);
+            sendToUser(inv.to, {
+                type: 'invite.cancelled',
+                payload: { inviteId, by: inv.from, mode: inv.mode }
+            });
+        } else if (inv.to.toLowerCase() === lower) {
+            clearTimeout(inv.timer);
+            pendingInvites.delete(inviteId);
+            sendToUser(inv.from, {
+                type: reasonForTarget,
+                payload: { inviteId, by: inv.to, mode: inv.mode }
+            });
+        }
+    }
+}
+
+function registerPresence(ws, rawUsername, rawAvatar) {
+    const cleanUsername = String(rawUsername || '').trim().slice(0, 50);
+    if (!cleanUsername) return false;
+    const cleanAvatar = (typeof rawAvatar === 'string' && rawAvatar.trim()) ? rawAvatar.trim().slice(0, 300) : 'icons/user_dm.png';
+    const newKey = cleanUsername.toLowerCase();
+
+    if (ws._username && ws._username.toLowerCase() !== newKey) {
+        unregisterPresence(ws, false);
+    }
+
+    let entry = onlineUsers.get(newKey);
+    let changed = false;
+    if (!entry) {
+        entry = { username: cleanUsername, avatar: cleanAvatar, sockets: new Set() };
+        onlineUsers.set(newKey, entry);
+        changed = true;
+    } else if (entry.avatar !== cleanAvatar) {
+        entry.avatar = cleanAvatar;
+        changed = true;
+    }
+
+    entry.sockets.add(ws);
+    ws._username = cleanUsername;
+    ws._avatar = cleanAvatar;
+
+    if (ws._player) {
+        ws._player.username = cleanUsername;
+        ws._player.avatar = cleanAvatar;
+        ws._player.ws = ws;
+    } else {
+        ws._player = new Player(ws, cleanUsername, cleanAvatar, {});
+    }
+
+    if (changed) {
+        broadcastPresence();
+    }
+    return true;
+}
+
+function unregisterPresence(ws, shouldBroadcast = true) {
+    if (!ws._username) return;
+    const key = ws._username.toLowerCase();
+    const entry = onlineUsers.get(key);
+    if (entry) {
+        entry.sockets.delete(ws);
+        if (entry.sockets.size === 0) {
+            onlineUsers.delete(key);
+            clearInvitesInvolving(ws._username, 'invite.declined');
+            if (shouldBroadcast) broadcastPresence();
+        }
+    }
+    ws._username = null;
+}
+
+wss.on('connection', (ws) => {
+    console.log('NEW WS CONNECTION');
     let player = null;
     ws.isAlive = true;
 
@@ -863,24 +1048,236 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
     });
 
     ws.on('message', (message) => {
-        const data = JSON.parse(message.toString());
+        let data;
+        try {
+            data = JSON.parse(message.toString());
+        } catch (err) {
+            return;
+        }
+        if (!data || typeof data.type !== 'string') return;
 
         switch (data.type) {
-            case 'party.create':
+            case 'presence.register':
+                if (registerPresence(ws, data.username, data.avatar)) {
+                    player = ws._player;
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({
+                            type: 'presence.list',
+                            payload: { online: getOnlineList() }
+                        }));
+                    }
+                }
+                break;
+
+            case 'presence.query':
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({
+                        type: 'presence.list',
+                        payload: { online: getOnlineList() }
+                    }));
+                }
+                break;
+
+            case 'invite.send': {
+                if (data.username) {
+                    registerPresence(ws, data.username, data.avatar);
+                    player = ws._player;
+                }
+                const senderName = ws._username;
+                const senderAvatar = ws._avatar || 'icons/user_dm.png';
+                const targetRaw = String(data.target || '').trim().slice(0, 50);
+                const mode = data.mode === 'quiz' ? 'quiz' : 'duel';
+
+                if (!senderName || !targetRaw) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Neplatný cieľ pozvánky.' }));
+                    return;
+                }
+                if (senderName.toLowerCase() === targetRaw.toLowerCase()) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Nemôžete pozvať sám seba.' }));
+                    return;
+                }
+                if (isUserBusy(senderName)) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Momentálne ste v inej hre.' }));
+                    return;
+                }
+
+                const targetEntry = onlineUsers.get(targetRaw.toLowerCase());
+                if (!targetEntry || targetEntry.sockets.size === 0) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${targetRaw} nie je momentálne online.` }));
+                    return;
+                }
+                if (isUserBusy(targetEntry.username)) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${targetEntry.username} práve hrá inú hru.` }));
+                    return;
+                }
+
+                for (const existing of pendingInvites.values()) {
+                    if (existing.from.toLowerCase() === senderName.toLowerCase()) {
+                        ws.send(JSON.stringify({ type: 'invite.error', message: 'Už máte odoslanú aktívnu pozvánku.' }));
+                        return;
+                    }
+                    if (existing.from.toLowerCase() === targetEntry.username.toLowerCase() && existing.to.toLowerCase() === senderName.toLowerCase()) {
+                        ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${targetEntry.username} vám už poslal pozvánku.` }));
+                        return;
+                    }
+                }
+
+                const inviteId = Math.random().toString(36).substring(2, 10);
+                const timer = setTimeout(() => {
+                    const inv = pendingInvites.get(inviteId);
+                    if (!inv) return;
+                    pendingInvites.delete(inviteId);
+                    sendToUser(inv.from, {
+                        type: 'invite.expired',
+                        payload: { inviteId, to: inv.to, mode: inv.mode }
+                    });
+                    sendToUser(inv.to, {
+                        type: 'invite.expired',
+                        payload: { inviteId, from: inv.from, mode: inv.mode }
+                    });
+                }, 30000);
+
+                const inviteObj = {
+                    id: inviteId,
+                    mode,
+                    from: senderName,
+                    fromAvatar: senderAvatar,
+                    to: targetEntry.username,
+                    toAvatar: targetEntry.avatar,
+                    timer,
+                    createdAt: Date.now()
+                };
+                pendingInvites.set(inviteId, inviteObj);
+
+                ws.send(JSON.stringify({
+                    type: 'invite.sent',
+                    payload: {
+                        inviteId,
+                        mode,
+                        to: targetEntry.username,
+                        toAvatar: targetEntry.avatar
+                    }
+                }));
+
+                sendToUser(targetEntry.username, {
+                    type: 'invite.incoming',
+                    payload: {
+                        inviteId,
+                        mode,
+                        from: senderName,
+                        fromAvatar: senderAvatar
+                    }
+                });
+                break;
+            }
+
+            case 'invite.accept': {
+                if (data.username) {
+                    registerPresence(ws, data.username, data.avatar);
+                    player = ws._player;
+                }
+                const inviteId = String(data.inviteId || '').trim();
+                const inv = pendingInvites.get(inviteId);
+                if (!inv) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Pozvánka už vypršala alebo bola zrušená.' }));
+                    return;
+                }
+                if (!ws._username || ws._username.toLowerCase() !== inv.to.toLowerCase()) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Táto pozvánka nepatrí vášmu účtu.' }));
+                    return;
+                }
+
+                clearTimeout(inv.timer);
+                pendingInvites.delete(inviteId);
+
+                if (isUserBusy(inv.to)) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Momentálne ste v inej hre.' }));
+                    sendToUser(inv.from, { type: 'invite.error', message: `Používateľ ${inv.to} je momentálne v inej hre.` });
+                    return;
+                }
+
+                const fromEntry = onlineUsers.get(inv.from.toLowerCase());
+                const fromWs = fromEntry ? Array.from(fromEntry.sockets).find(s => s.readyState === WebSocket.OPEN) : null;
+                if (!fromWs || isUserBusy(inv.from)) {
+                    ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${inv.from} už nie je dostupný.` }));
+                    return;
+                }
+
+                // Clear any other pending invites involving these two players before starting
+                clearInvitesInvolving(inv.from, 'invite.declined');
+                clearInvitesInvolving(inv.to, 'invite.declined');
+
+                const p1 = fromWs._player || new Player(fromWs, inv.from, inv.fromAvatar, {});
+                p1.ws = fromWs;
+                p1.username = inv.from;
+                p1.avatar = fromEntry.avatar || inv.fromAvatar;
+
+                const p2 = player || ws._player || new Player(ws, inv.to, inv.toAvatar, {});
+                p2.ws = ws;
+                p2.username = inv.to;
+                p2.avatar = ws._avatar || inv.toAvatar;
+
+                fromWs._player = p1;
+                ws._player = p2;
+                player = p2;
+
+                const match = new Match(p1, p2, { mode: inv.mode, friendly: true });
+                match.start();
+                break;
+            }
+
+            case 'invite.decline': {
+                const inviteId = String(data.inviteId || '').trim();
+                const inv = pendingInvites.get(inviteId);
+                if (!inv) return;
+                if (!ws._username || ws._username.toLowerCase() !== inv.to.toLowerCase()) return;
+                clearTimeout(inv.timer);
+                pendingInvites.delete(inviteId);
+                sendToUser(inv.from, {
+                    type: 'invite.declined',
+                    payload: { inviteId, by: inv.to, mode: inv.mode }
+                });
+                break;
+            }
+
+            case 'invite.cancel': {
+                const inviteId = String(data.inviteId || '').trim();
+                const inv = pendingInvites.get(inviteId);
+                if (!inv) return;
+                if (!ws._username || ws._username.toLowerCase() !== inv.from.toLowerCase()) return;
+                clearTimeout(inv.timer);
+                pendingInvites.delete(inviteId);
+                sendToUser(inv.to, {
+                    type: 'invite.cancelled',
+                    payload: { inviteId, by: inv.from, mode: inv.mode }
+                });
+                break;
+            }
+
+            case 'party.create': {
+                if (data.username) {
+                    registerPresence(ws, data.username, data.avatar);
+                    player = ws._player;
+                }
                 leaveParty(ws, player);
                 const roomCode = Math.random().toString(36).substring(2, 7).toUpperCase();
                 const roomName = data.roomName || 'Párty';
+                const pUsername = (player && player.username) || data.username;
+                const pAvatar = (player && player.avatar) || data.avatar;
                 const newParty = {
                     code: roomCode,
                     name: roomName,
-                    host: data.username,
-                    players: [{ ws, username: data.username, avatar: data.avatar }],
+                    host: pUsername,
+                    players: [{ ws, username: pUsername, avatar: pAvatar }],
                     settings: { ...DEFAULT_PARTY_SETTINGS },
                     state: 'lobby',
                     game: null
                 };
                 activeParties.set(roomCode, newParty);
-                if (!player) player = new Player(ws, data.username, data.avatar, {});
+                if (!player) {
+                    player = new Player(ws, pUsername, pAvatar, {});
+                    ws._player = player;
+                }
                 player.partyCode = roomCode;
                 ws.send(JSON.stringify({
                     type: 'party.joined',
@@ -893,8 +1290,13 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                     }
                 }));
                 break;
+            }
 
-            case 'party.join':
+            case 'party.join': {
+                if (data.username) {
+                    registerPresence(ws, data.username, data.avatar);
+                    player = ws._player;
+                }
                 leaveParty(ws, player);
                 const codeToJoin = (data.code || '').toUpperCase();
                 const partyToJoin = activeParties.get(codeToJoin);
@@ -907,9 +1309,14 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                         ws.send(JSON.stringify({ type: 'party.error', message: 'Hra už prebieha.' }));
                         return;
                     }
-                    if (!player) player = new Player(ws, data.username, data.avatar, {});
+                    const pUsername = (player && player.username) || data.username;
+                    const pAvatar = (player && player.avatar) || data.avatar;
+                    if (!player) {
+                        player = new Player(ws, pUsername, pAvatar, {});
+                        ws._player = player;
+                    }
                     player.partyCode = codeToJoin;
-                    partyToJoin.players.push({ ws, username: data.username, avatar: data.avatar });
+                    partyToJoin.players.push({ ws, username: pUsername, avatar: pAvatar });
                     ws.send(JSON.stringify({
                         type: 'party.joined',
                         payload: {
@@ -921,7 +1328,6 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                         }
                     }));
                     
-                    // Broadcast update
                     partyToJoin.players.forEach(p => {
                         if (p.ws.readyState === WebSocket.OPEN && p.ws !== ws) {
                             p.ws.send(JSON.stringify({
@@ -934,6 +1340,7 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                     ws.send(JSON.stringify({ type: 'party.error', message: 'Miestnosť sa nenašla.' }));
                 }
                 break;
+            }
 
             case 'party.leave':
                 leaveParty(ws, player);
@@ -1034,48 +1441,67 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                 break;
 
             case 'matchmaking.request':
+                if (data.username) {
+                    registerPresence(ws, data.username, data.avatar);
+                    player = ws._player;
+                }
                 if (!player) {
                     player = new Player(ws, data.username, data.avatar, data.extras || {});
+                    ws._player = player;
+                }
+                if (!player.matchId) {
+                    player.ws = ws;
+                    if (data.username) player.username = data.username;
+                    if (data.avatar) player.avatar = data.avatar;
+                    player.score = 0;
+                    player.answered = false;
+                    player.time = Infinity;
+                    player.lastAnswer = null;
+                    player.status = '?';
                     tryMatchmaking(player);
                 }
                 break;
             
-            case 'matchmaking.reconnect':
-                if (!player) {
-                    const existingMatch = Array.from(activeMatches.values()).find(m => 
-                        m.player1.username === data.username || m.player2.username === data.username
-                    );
-                    if (existingMatch) {
-                        player = existingMatch.player1.username === data.username ? existingMatch.player1 : existingMatch.player2;
-                        player.ws = ws;
-                        
-                        const matchData = existingMatch.getMatchData();
-                        ws.send(JSON.stringify({
-                            type: 'match.found',
-                            payload: matchData
-                        }));
-                        
-                        setTimeout(() => {
-                            if (existingMatch.players.every(p => p.status !== '?')) {
-                                ws.send(JSON.stringify({
-                                    type: 'match.update',
-                                    payload: {
-                                        ...existingMatch.getMatchData(),
-                                        correctAnswer: existingMatch.questions[existingMatch.currentQuestionIndex - 1]?.correct
-                                    }
-                                }));
-                            } else {
-                                ws.send(JSON.stringify({
-                                    type: 'match.next_question',
-                                    payload: existingMatch.getMatchData()
-                                }));
-                            }
-                        }, 100);
-                    } else {
-                        ws.send(JSON.stringify({ type: 'matchmaking.error', message: 'Nenašiel sa aktívny duel na obnovenie.' }));
-                    }
+            case 'matchmaking.reconnect': {
+                if (data.username) {
+                    registerPresence(ws, data.username, data.avatar);
+                }
+                const existingMatch = Array.from(activeMatches.values()).find(m => 
+                    m.player1.username === data.username || m.player2.username === data.username
+                );
+                if (existingMatch) {
+                    player = existingMatch.player1.username === data.username ? existingMatch.player1 : existingMatch.player2;
+                    player.ws = ws;
+                    ws._player = player;
+                    
+                    const matchData = existingMatch.getMatchData();
+                    ws.send(JSON.stringify({
+                        type: 'match.found',
+                        payload: matchData
+                    }));
+                    
+                    setTimeout(() => {
+                        if (existingMatch.ended) return;
+                        if (existingMatch.players.every(p => p.status !== '?')) {
+                            ws.send(JSON.stringify({
+                                type: 'match.update',
+                                payload: {
+                                    ...existingMatch.getMatchData(),
+                                    correctAnswer: existingMatch.questions[Math.max(0, existingMatch.currentQuestionIndex - 1)]?.correct
+                                }
+                            }));
+                        } else {
+                            ws.send(JSON.stringify({
+                                type: 'match.next_question',
+                                payload: existingMatch.getMatchData()
+                            }));
+                        }
+                    }, 100);
+                } else {
+                    ws.send(JSON.stringify({ type: 'matchmaking.error', message: 'Nenašiel sa aktívny duel na obnovenie.' }));
                 }
                 break;
+            }
 
             case 'match.answer':
                 if (player && player.matchId) {
@@ -1102,20 +1528,22 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
                 if (player && player.matchId) {
                     const match = activeMatches.get(player.matchId);
                     if (match) {
-                        clearTimeout(match.questionTimer);
                         const opponent = match.player1 === player ? match.player2 : match.player1;
-                        if (opponent.ws.readyState === WebSocket.OPEN) {
+                        if (opponent && opponent.ws && opponent.ws.readyState === WebSocket.OPEN) {
+                            const msgText = match.friendly
+                                ? `Priateľ <span class="text-sky-500 font-extrabold">${player.username}</span> ukončil priateľský ${match.mode === 'quiz' ? 'kvíz' : 'duel'}.`
+                                : `Protihráč <span class="text-sky-500 font-extrabold">${player.username}</span> odstúpil z duelu.`;
                             opponent.ws.send(JSON.stringify({
                                 type: 'opponent.disconnect',
-                                message: `Protihráč <span class="text-sky-500 font-extrabold">${player.username}</span> odstúpil z duelu.`
+                                mode: match.mode,
+                                friendly: match.friendly,
+                                message: msgText
                             }));
                         }
                         match.cleanup();
                     }
                 }
                 break;
-                
-            
         }
     });
 
@@ -1126,7 +1554,23 @@ wss.on('connection', (ws) => { console.log('NEW WS CONNECTION');
             if (index > -1) {
                 matchmakingQueue.splice(index, 1);
             }
+            if (player.matchId) {
+                const match = activeMatches.get(player.matchId);
+                if (match && match.friendly) {
+                    const opponent = match.player1 === player ? match.player2 : match.player1;
+                    if (opponent && opponent.ws && opponent.ws.readyState === WebSocket.OPEN) {
+                        opponent.ws.send(JSON.stringify({
+                            type: 'opponent.disconnect',
+                            mode: match.mode,
+                            friendly: true,
+                            message: `Priateľ <span class="text-sky-500 font-extrabold">${player.username}</span> sa odpojil.`
+                        }));
+                    }
+                    match.cleanup();
+                }
+            }
         }
+        unregisterPresence(ws, true);
     });
 });
 
@@ -1138,7 +1582,7 @@ const interval = setInterval(() => {
         ws.isAlive = false;
         ws.ping();
     });
-}, 1500);
+}, 3000);
 
 wss.on('close', () => {
     clearInterval(interval);
