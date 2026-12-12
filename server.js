@@ -1089,35 +1089,49 @@ wss.on('connection', (ws) => {
                 const mode = data.mode === 'quiz' ? 'quiz' : 'duel';
 
                 if (!senderName || !targetRaw) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Neplatný cieľ pozvánky.' }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: 'Neplatný cieľ pozvánky.' }));
                     return;
                 }
                 if (senderName.toLowerCase() === targetRaw.toLowerCase()) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Nemôžete pozvať sám seba.' }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: 'Nemôžete pozvať sám seba.' }));
                     return;
                 }
                 if (isUserBusy(senderName)) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Momentálne ste v inej hre.' }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: 'Momentálne ste v inej hre.' }));
                     return;
                 }
 
                 const targetEntry = onlineUsers.get(targetRaw.toLowerCase());
                 if (!targetEntry || targetEntry.sockets.size === 0) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${targetRaw} nie je momentálne online.` }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: `Používateľ ${targetRaw} nie je momentálne online.` }));
                     return;
                 }
                 if (isUserBusy(targetEntry.username)) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${targetEntry.username} práve hrá inú hru.` }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: `Používateľ ${targetEntry.username} práve hrá inú hru.` }));
                     return;
                 }
 
                 for (const existing of pendingInvites.values()) {
                     if (existing.from.toLowerCase() === senderName.toLowerCase()) {
-                        ws.send(JSON.stringify({ type: 'invite.error', message: 'Už máte odoslanú aktívnu pozvánku.' }));
+                        ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: 'Už máte odoslanú aktívnu pozvánku.' }));
                         return;
                     }
                     if (existing.from.toLowerCase() === targetEntry.username.toLowerCase() && existing.to.toLowerCase() === senderName.toLowerCase()) {
-                        ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${targetEntry.username} vám už poslal pozvánku.` }));
+                        ws.send(JSON.stringify({
+                            type: 'invite.error',
+                            scope: 'outgoing',
+                            code: 'mutual_invite_exists',
+                            message: `Používateľ ${existing.from} vám už poslal pozvánku.`
+                        }));
+                        ws.send(JSON.stringify({
+                            type: 'invite.incoming',
+                            payload: {
+                                inviteId: existing.id,
+                                mode: existing.mode,
+                                from: existing.from,
+                                fromAvatar: existing.fromAvatar
+                            }
+                        }));
                         return;
                     }
                 }
@@ -1179,11 +1193,11 @@ wss.on('connection', (ws) => {
                 const inviteId = String(data.inviteId || '').trim();
                 const inv = pendingInvites.get(inviteId);
                 if (!inv) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Pozvánka už vypršala alebo bola zrušená.' }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'incoming', message: 'Pozvánka už vypršala alebo bola zrušená.' }));
                     return;
                 }
                 if (!ws._username || ws._username.toLowerCase() !== inv.to.toLowerCase()) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Táto pozvánka nepatrí vášmu účtu.' }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'incoming', message: 'Táto pozvánka nepatrí vášmu účtu.' }));
                     return;
                 }
 
@@ -1191,15 +1205,15 @@ wss.on('connection', (ws) => {
                 pendingInvites.delete(inviteId);
 
                 if (isUserBusy(inv.to)) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: 'Momentálne ste v inej hre.' }));
-                    sendToUser(inv.from, { type: 'invite.error', message: `Používateľ ${inv.to} je momentálne v inej hre.` });
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'incoming', message: 'Momentálne ste v inej hre.' }));
+                    sendToUser(inv.from, { type: 'invite.error', scope: 'outgoing', message: `Používateľ ${inv.to} je momentálne v inej hre.` });
                     return;
                 }
 
                 const fromEntry = onlineUsers.get(inv.from.toLowerCase());
                 const fromWs = fromEntry ? Array.from(fromEntry.sockets).find(s => s.readyState === WebSocket.OPEN) : null;
                 if (!fromWs || isUserBusy(inv.from)) {
-                    ws.send(JSON.stringify({ type: 'invite.error', message: `Používateľ ${inv.from} už nie je dostupný.` }));
+                    ws.send(JSON.stringify({ type: 'invite.error', scope: 'incoming', message: `Používateľ ${inv.from} už nie je dostupný.` }));
                     return;
                 }
 
