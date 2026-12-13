@@ -292,7 +292,7 @@ class Match {
         this.player1 = player1;
         this.player2 = player2;
         this.players = [player1, player2];
-        this.mode = options.mode === 'quiz' ? 'quiz' : 'duel';
+        this.mode = 'duel';
         this.friendly = Boolean(options.friendly);
         this.ended = false;
         this.introTimer = null;
@@ -301,8 +301,7 @@ class Match {
         this.currentQuestionStartTime = 0;
         this.currentQuestionIndex = 0;
 
-        const initialCount = this.mode === 'quiz' ? QUESTIONS_DB.length : BATTLE_QUESTION_COUNT;
-        this.questions = this.selectQuestions(QUESTIONS_DB, initialCount, "mix", "text");
+        this.questions = this.selectQuestions(QUESTIONS_DB, BATTLE_QUESTION_COUNT, "mix", "text");
 
         this.players.forEach(p => {
             p.score = 0;
@@ -375,7 +374,7 @@ class Match {
             player2: { username: this.player2.username, avatar: this.player2.avatar },
             player1Score: this.player1.score,
             player2Score: this.player2.score,
-            questionsCount: this.mode === 'quiz' ? null : this.questions.length,
+            questionsCount: this.questions.length,
             currentQuestionIndex: this.currentQuestionIndex + 1,
             currentQuestion: questionData,
             player1Status: this.player1.status, 
@@ -396,12 +395,8 @@ class Match {
         if (this.ended) return;
 
         if (this.currentQuestionIndex >= this.questions.length) {
-            if (this.mode === 'quiz') {
-                this.questions.push(...this.selectQuestions(QUESTIONS_DB, QUESTIONS_DB.length, "mix", "text"));
-            } else {
-                this.end();
-                return;
-            }
+            this.end();
+            return;
         }
         
         this.currentQuestionStartTime = Date.now(); 
@@ -491,14 +486,9 @@ class Match {
         
         this.currentQuestionIndex++;
 
-        const shouldEndQuizSurvival = this.mode === 'quiz' && (!correctP1 || !correctP2);
-        
         clearTimeout(this.nextTimer);
         this.nextTimer = setTimeout(() => {
-            if (this.ended) return;
-            if (shouldEndQuizSurvival) {
-                this.end();
-            } else {
+            if (!this.ended) {
                 this.sendNextQuestion();
             }
         }, 1500); 
@@ -1086,7 +1076,7 @@ wss.on('connection', (ws) => {
                 const senderName = ws._username;
                 const senderAvatar = ws._avatar || 'icons/user_dm.png';
                 const targetRaw = String(data.target || '').trim().slice(0, 50);
-                const mode = data.mode === 'quiz' ? 'quiz' : 'duel';
+                const mode = 'duel';
 
                 if (!senderName || !targetRaw) {
                     ws.send(JSON.stringify({ type: 'invite.error', scope: 'outgoing', message: 'Neplatný cieľ pozvánky.' }));
@@ -1545,7 +1535,7 @@ wss.on('connection', (ws) => {
                         const opponent = match.player1 === player ? match.player2 : match.player1;
                         if (opponent && opponent.ws && opponent.ws.readyState === WebSocket.OPEN) {
                             const msgText = match.friendly
-                                ? `Priateľ <span class="text-sky-500 font-extrabold">${player.username}</span> ukončil priateľský ${match.mode === 'quiz' ? 'kvíz' : 'duel'}.`
+                                ? `Priateľ <span class="text-sky-500 font-extrabold">${player.username}</span> ukončil priateľský duel.`
                                 : `Protihráč <span class="text-sky-500 font-extrabold">${player.username}</span> odstúpil z duelu.`;
                             opponent.ws.send(JSON.stringify({
                                 type: 'opponent.disconnect',
