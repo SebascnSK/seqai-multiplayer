@@ -88,9 +88,37 @@ const server = http.createServer((req, res) => {
         return;
     }
 
-    // Basic static file server
+    // Basic static file server + clean single-segment SPA routes
     const reqUrl = req.url.split('?')[0];
-    let filePath = '.' + reqUrl;
+    const normalizedPath = reqUrl.length > 1 ? reqUrl.replace(/\/+$/, '') : reqUrl;
+    const spaRoutes = new Set([
+        '/',
+        '/domov',
+        '/profil',
+        '/hrac',
+        '/priatelia',
+        '/statistiky',
+        '/nastavenia',
+        '/ucet',
+        '/prisposobenie',
+        '/sukromie',
+        '/podpora',
+        '/rebricek',
+        '/liga',
+        '/party',
+        '/party-cakaren',
+        '/party-hra',
+        '/party-vysledky',
+        '/kviz-pravidla',
+        '/kviz',
+        '/kviz-vysledky',
+        '/duel-pravidla',
+        '/duel-hladanie',
+        '/duel',
+        '/duel-vysledky'
+    ]);
+
+    let filePath = spaRoutes.has(normalizedPath) ? './home.html' : ('.' + reqUrl);
     if (filePath === './') {
         filePath = './home.html';
     }
