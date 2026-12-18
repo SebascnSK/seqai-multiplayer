@@ -106,6 +106,7 @@ const server = http.createServer((req, res) => {
         '/rebricek',
         '/liga',
         '/party',
+        '/verejne-miestnosti',
         '/party-cakaren',
         '/party-hra',
         '/party-vysledky',
@@ -879,11 +880,47 @@ class PartyGame {
     }
 }
 
+function getPublicPartiesList() {
+    const rooms = [];
+    for (const pty of activeParties.values()) {
+        if (pty.visibility === 'public' && pty.state === 'lobby' && pty.players.length > 0) {
+            rooms.push({
+                code: pty.code,
+                name: pty.name,
+                host: pty.host,
+                playerCount: pty.players.length,
+                maxPlayers: 10,
+                category: pty.settings?.category || 'mix',
+                timePerQuestion: pty.settings?.timePerQuestion || 10,
+                targetScore: pty.settings?.targetScore || 100,
+                speedBonus: Boolean(pty.settings?.speedBonus)
+            });
+        }
+    }
+    return rooms;
+}
+
+function broadcastPublicParties() {
+    const payload = JSON.stringify({
+        type: 'party.public_list',
+        payload: { rooms: getPublicPartiesList() }
+    });
+    wss.clients.forEach(client => {
+        if (client.readyState === WebSocket.OPEN) {
+            client.send(payload);
+        }
+    });
+}
+
 function leaveParty(ws, player) {
+    let shouldBroadcastPublic = false;
     if (player && player.partyCode) {
         const pCode = player.partyCode;
         const pty = activeParties.get(pCode);
         if (pty) {
+            if (pty.visibility === 'public') {
+                shouldBroadcastPublic = true;
+            }
             if (pty.host === player.username) {
                 // Host left, destroy the room and clean up any running game
                 if (pty.game) {
@@ -924,6 +961,9 @@ function leaveParty(ws, player) {
             }
         }
         player.partyCode = null;
+    }
+    if (shouldBroadcastPublic) {
+        broadcastPublicParties();
     }
 }
 
@@ -1286,6 +1326,16 @@ wss.on('connection', (ws) => {
                 break;
             }
 
+            case 'party.list_public': {
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({
+                        type: 'party.public_list',
+                        payload: { rooms: getPublicPartiesList() }
+                    }));
+                }
+                break;
+            }
+
             case 'party.create': {
                 if (data.username) {
                     registerPresence(ws, data.username, data.avatar);
@@ -1293,12 +1343,14 @@ wss.on('connection', (ws) => {
                 }
                 leaveParty(ws, player);
                 const roomCode = Math.random().toString(36).substring(2, 7).toUpperCase();
-                const roomName = data.roomName || 'Párty';
+                const roomName = String(data.roomName || 'Párty').trim().slice(0, 24) || 'Párty';
+                const visibility = data.visibility === 'public' ? 'public' : 'private';
                 const pUsername = (player && player.username) || data.username;
                 const pAvatar = (player && player.avatar) || data.avatar;
                 const newParty = {
                     code: roomCode,
                     name: roomName,
+                    visibility,
                     host: pUsername,
                     players: [{ ws, username: pUsername, avatar: pAvatar }],
                     settings: { ...DEFAULT_PARTY_SETTINGS },
@@ -1316,11 +1368,15 @@ wss.on('connection', (ws) => {
                     payload: {
                         code: roomCode,
                         name: roomName,
+                        visibility,
                         isHost: true,
                         settings: newParty.settings,
                         players: newParty.players.map(p => ({ username: p.username, avatar: p.avatar, isHost: p.username === newParty.host }))
                     }
                 }));
+                if (visibility === 'public') {
+                    broadcastPublicParties();
+                }
                 break;
             }
 
@@ -1354,6 +1410,7 @@ wss.on('connection', (ws) => {
                         payload: {
                             code: codeToJoin,
                             name: partyToJoin.name,
+                            visibility: partyToJoin.visibility || 'private',
                             isHost: false,
                             settings: partyToJoin.settings,
                             players: partyToJoin.players.map(p => ({ username: p.username, avatar: p.avatar, isHost: p.username === partyToJoin.host }))
@@ -1368,6 +1425,9 @@ wss.on('connection', (ws) => {
                             }));
                         }
                     });
+                    if (partyToJoin.visibility === 'public') {
+                        broadcastPublicParties();
+                    }
                 } else {
                     ws.send(JSON.stringify({ type: 'party.error', message: 'Miestnosť sa nenašla.' }));
                 }
@@ -1391,6 +1451,9 @@ wss.on('connection', (ws) => {
                                 }));
                             }
                         });
+                        if (pty.visibility === 'public') {
+                            broadcastPublicParties();
+                        }
                     }
                 }
                 break;
@@ -1435,6 +1498,9 @@ wss.on('connection', (ws) => {
                         pty.state = 'playing';
                         pty.game = new PartyGame(pty);
                         pty.game.start();
+                        if (pty.visibility === 'public') {
+                            broadcastPublicParties();
+                        }
                     }
                 }
                 break;
@@ -1462,12 +1528,16 @@ wss.on('connection', (ws) => {
                                 p.ws.send(JSON.stringify({
                                     type: 'party.returned_lobby',
                                     payload: {
+                                        visibility: pty.visibility || 'private',
                                         settings: pty.settings,
                                         players: pty.players.map(pl => ({ username: pl.username, avatar: pl.avatar, isHost: pl.username === pty.host }))
                                     }
                                 }));
                             }
                         });
+                        if (pty.visibility === 'public') {
+                            broadcastPublicParties();
+                        }
                     }
                 }
                 break;
